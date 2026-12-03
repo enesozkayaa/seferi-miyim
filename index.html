@@ -21,19 +21,10 @@
 
   <!-- Üst panel: nereden, nereye, kalış -->
   <section id="ust">
-    <div class="satir">
-      <label for="girNereden">🏠</label>
-      <input id="girNereden" type="search" placeholder="Nereden? (adres, şehir, köy)" autocomplete="off" enterkeyhint="search">
-      <button id="btnKonum" title="Konumum" aria-label="Konumumu kullan">📍</button>
-      <button class="secHarita" data-hedef="bas" title="Haritadan seç" aria-label="Başlangıcı haritadan seç">🗺️</button>
-    </div>
-    <ul class="sonuclar" id="sonNereden" hidden></ul>
-    <div class="satir">
-      <label for="girNereye">🏁</label>
-      <input id="girNereye" type="search" placeholder="Nereye? (adres, şehir, köy)" autocomplete="off" enterkeyhint="search">
-      <button class="secHarita" data-hedef="son" title="Haritadan seç" aria-label="Varışı haritadan seç">🗺️</button>
-    </div>
-    <ul class="sonuclar" id="sonNereye" hidden></ul>
+    <!-- Başlangıç, uğrak yerleri ve varış: app.js doldurur -->
+    <div id="yerler"></div>
+    <ul class="sonuclar" id="sonuclar" hidden></ul>
+    <button id="btnDurakEkle" class="ekle">➕ Uğrak yeri ekle</button>
     <div class="satir ayar">
       <select id="secKalis" aria-label="Orada kaç gün kalacaksın?">
         <option value="az">🗓️ Orada 15 günden az kalacağım</option>
@@ -93,6 +84,7 @@
         <li><b>Başlangıç:</b> Seferîlik, yaşadığın yerleşim yerinin <b>son evlerini geçince</b> başlar. Şehre bitişik mahalleler şehirden sayılır.</li>
         <li><b>İki yol:</b> Bir yere biri kısa, biri uzun iki yol varsa ve uzun yoldan gitmeye niyet edip o yoldan gidersen, uzun yol 90 km'yi geçiyorsa seferî olursun. Kısa yoldan gidersen olmazsın.</li>
         <li><b>15 gün:</b> Gittiğin yerde <b>15 günden az</b> kalmaya niyet edersen orada da seferîsin. <b>15 gün ya da fazla</b> kalmaya niyet edersen, vardığında mukim olursun.</li>
+        <li><b>Uğrak yerleri:</b> Yola çıkarken niyet ettiğin son varış yerine kadar olan yolun tamamı sayılır; yolda uğradığın yerler bunu bozmaz. Ama bir uğrak yerinde <b>15 gün ya da fazla</b> kalmaya niyet edersen orada mukim olursun.</li>
         <li><b>Dönüş:</b> Kendi yerleşim yerinin evlerine girince seferîlik biter.</li>
       </ul>
       <h3>Seferîyken neler değişir?</h3>

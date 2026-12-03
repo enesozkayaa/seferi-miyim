@@ -27,28 +27,46 @@ body.secim #harita canvas { cursor: crosshair; }
   background: linear-gradient(160deg, #0d2540f2, #081a30f2);
   border: 1px solid #e8c15a66; box-shadow: 0 6px 20px #0008;
   display: flex; flex-direction: column; gap: 6px;
+  max-height: 58vh; overflow-y: auto;
 }
 .satir { display: flex; align-items: center; gap: 6px; }
-.satir > label { flex: none; width: 26px; text-align: center; font-size: 18px; }
+.yer-etiket { flex: none; width: 26px; text-align: center; font-size: 18px; }
+.durak-satir .yer-etiket {
+  width: 26px; height: 26px; line-height: 22px; border-radius: 50%; font-size: 14px; font-weight: 900;
+  color: #0d2540; background: var(--altin); border: 2px solid #fff;
+}
+#yerler { display: flex; flex-direction: column; gap: 6px; }
 .satir input[type="search"] {
   flex: 1; min-width: 0; font-size: 16px; padding: 9px 10px; border-radius: 10px;
   border: 1px solid #ffffff33; background: #ffffff12; color: var(--yazi);
 }
 .satir input::placeholder { color: #c9d3e0aa; }
 .satir button {
-  flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 18px;
+  flex: none; width: 40px; height: 40px; border-radius: 10px; font-size: 18px; padding: 0;
   border: 1px solid #e8c15a66; background: #ffffff12; color: var(--yazi);
 }
-.ayar { flex-wrap: wrap; justify-content: space-between; font-size: 14px; }
+.satir .sira { flex: none; display: flex; flex-direction: column; gap: 2px; }
+.satir .sira button { width: 28px; height: 19px; border-radius: 6px; font-size: 10px; line-height: 1; }
+.satir .sira button:disabled { opacity: .25; cursor: default; }
+.satir button.sil { width: 30px; font-size: 15px; color: #ffb0a6; border-color: #ff6b5b66; }
+.ekle {
+  align-self: flex-start; margin-left: 32px; padding: 6px 12px; border-radius: 10px; font-size: 14px;
+  color: var(--altin2); background: transparent; border: 1px dashed #e8c15a99;
+}
+.ekle[hidden] { display: none; }
+.ayar { font-size: 14px; }
 .ayar select {
-  flex: 1 1 0; min-width: 0; font-size: 16px; padding: 7px 8px; border-radius: 10px;
+  flex: 1 1 0; width: 0; min-width: 0; font-size: 16px; padding: 7px 8px; border-radius: 10px;
   border: 1px solid #ffffff33; background: #0d2540; color: var(--yazi);
 }
-.kutu { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 15px; }
-.kutu input { width: 20px; height: 20px; accent-color: var(--altin); }
+.kutu {
+  flex: none; display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 15px;
+  padding: 6px 10px 6px 8px; border-radius: 10px; border: 1px solid #ffffff33; background: #ffffff12;
+}
+.kutu input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--altin); }
 
 .sonuclar {
-  list-style: none; margin: 0 0 0 32px; padding: 4px; border-radius: 10px;
+  list-style: none; margin: 0 0 0 32px; flex: none; padding: 4px; border-radius: 10px;
   background: #081a30; border: 1px solid #ffffff22; max-height: 40vh; overflow-y: auto;
 }
 .sonuclar li button {
@@ -126,6 +144,7 @@ body.secim #harita canvas { cursor: crosshair; }
 }
 .isaret.bas { border-color: #2f80ff; }
 .isaret.son { border-color: #d64545; }
+.isaret.durak { width: 30px; height: 30px; font-size: 15px; font-weight: 900; color: #0d2540; border-color: var(--altin); }
 .ev-isaret { cursor: grab; padding-bottom: 6px; }
 .ev-isaret span {
   display: block; padding: 4px 9px; border-radius: 999px; white-space: nowrap;

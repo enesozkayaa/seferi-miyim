@@ -49,11 +49,14 @@
 
   // ---------- Durum ----------
   // Her bacak (gidiş / dönüş) kendi yollarını ve işaretlerini tutar
-  const yeniBacak = () => ({ bas: null, son: null, araNoktalar: [], rotalar: [], secili: 0, istek: 0 });
+  // araNoktalar: yolu çekerek eklenen noktalar { p, bolum } (bolum = kaçıncı uğrak yerinden sonra)
+  const yeniBacak = () => ({ bas: null, son: null, duraklar: [], araNoktalar: [], rotalar: [], secili: 0, istek: 0 });
   const bacaklar = { gidis: yeniBacak(), donus: yeniBacak() };
   let aktif = 'gidis';
   const B = () => bacaklar[aktif];
-  const yerAdi = { bas: '', son: '' };
+  // Ekrandaki yer listesi: ilki başlangıç (🏠), sonuncusu varış (🏁), aradakiler uğrak yerleri
+  const yerler = [{ p: null, ad: '' }, { p: null, ad: '' }];
+  const EN_COK_DURAK = 8;
 
   // ---------- İşaretler ----------
   const elem = (sinif, html) => { const d = document.createElement('div'); d.className = sinif; d.innerHTML = html; return d; };
@@ -61,15 +64,15 @@
   const isSon = new maplibregl.Marker({ element: elem('isaret son', '🏁'), draggable: true });
   const isSonEv = new maplibregl.Marker({ element: elem('ev-isaret', '<span>Son ev</span>'), draggable: true, anchor: 'bottom' });
   const isIlkEv = new maplibregl.Marker({ element: elem('ev-isaret', '<span>İlk ev</span>'), draggable: true, anchor: 'bottom' });
-  let araIsaretleri = [];
+  let araIsaretleri = [], durakIsaretleri = [];
   const eklenmis = new Set();
   const goster = (m, lngLat) => { m.setLngLat(lngLat); if (!eklenmis.has(m)) { m.addTo(harita); eklenmis.add(m); } };
   const gizle = m => { if (eklenmis.has(m)) { m.remove(); eklenmis.delete(m); } };
 
   // Başlangıç ve varış sürüklenince yol yeniden hesaplanır
   // (🏠 hep evinde, 🏁 hep varacağın yerde durur; dönüşte de)
-  isBas.on('dragend', () => { const p = isBas.getLngLat(); noktaAyarla('bas', [p.lng, p.lat], null); });
-  isSon.on('dragend', () => { const p = isSon.getLngLat(); noktaAyarla('son', [p.lng, p.lat], null); });
+  isBas.on('dragend', () => { const p = isBas.getLngLat(); noktaAyarla(0, [p.lng, p.lat], null); });
+  isSon.on('dragend', () => { const p = isSon.getLngLat(); noktaAyarla(yerler.length - 1, [p.lng, p.lat], null); });
 
   // Son ev / ilk ev işaretleri yolun üstünde kayar
   function evSurukle(isaret, alan) {
@@ -100,10 +103,19 @@
     const r = b.rotalar[b.secili];
     harita.getSource('secili').setData(r ? { type: 'Feature', geometry: { type: 'LineString', coordinates: r.yol } } : bos);
     seferParcaCiz();
+    // Uğrak yerleri: numaralı işaretler, sürüklenebilir
+    durakIsaretleri.forEach(m => m.remove());
+    durakIsaretleri = [];
+    yerler.forEach((y, i) => {
+      if (i === 0 || i === yerler.length - 1 || !y.p) return;
+      const m = new maplibregl.Marker({ element: elem('isaret durak', String(i)), draggable: true }).setLngLat(y.p).addTo(harita);
+      m.on('dragend', () => { const q = m.getLngLat(); noktaAyarla(yerler.indexOf(y), [q.lng, q.lat], null); });
+      durakIsaretleri.push(m);
+    });
     araIsaretleri.forEach(m => m.remove());
-    araIsaretleri = b.araNoktalar.map((p, i) => {
-      const m = new maplibregl.Marker({ element: elem('ara-nokta', ''), draggable: true }).setLngLat(p).addTo(harita);
-      m.on('dragend', () => { const q = m.getLngLat(); B().araNoktalar[i] = [q.lng, q.lat]; yolHesapla(aktif); });
+    araIsaretleri = b.araNoktalar.map((a, i) => {
+      const m = new maplibregl.Marker({ element: elem('ara-nokta', ''), draggable: true }).setLngLat(a.p).addTo(harita);
+      m.on('dragend', () => { const q = m.getLngLat(); B().araNoktalar[i].p = [q.lng, q.lat]; yolHesapla(aktif); });
       m.getElement().addEventListener('click', e => { e.stopPropagation(); B().araNoktalar.splice(i, 1); yolHesapla(aktif); });
       return m;
     });
@@ -140,6 +152,17 @@
     throw new Error(son || 'yol bulunamadı');
   }
 
+  // Yolun geçeceği noktalar sırayla: başlangıç, (çekme noktaları, uğrak yeri)..., varış
+  function yolNoktalari(b) {
+    const liste = [b.bas];
+    for (let k = 0; k <= b.duraklar.length; k++) {
+      b.araNoktalar.filter(a => a.bolum === k).forEach(a => liste.push(a.p));
+      if (k < b.duraklar.length) liste.push(b.duraklar[k]);
+    }
+    liste.push(b.son);
+    return liste;
+  }
+
   async function yolHesapla(ad) {
     const b = bacaklar[ad];
     if (!b.bas || !b.son) { ciz(); sonucYaz(); return; }
@@ -153,7 +176,8 @@
     }
     let rotalar;
     try {
-      rotalar = await osrm([b.bas, ...b.araNoktalar, b.son], b.araNoktalar.length === 0);
+      const liste = yolNoktalari(b);
+      rotalar = await osrm(liste, liste.length === 2);
     } catch (x) {
       if (no !== b.istek) return;
       b.rotalar = [];
@@ -222,11 +246,11 @@
     if (!c.oynadi) return;
     const p = c.isaret.getLngLat();
     const b = B(), r = b.rotalar[b.secili];
-    // Yeni noktayı, mevcut ara noktalar arasında doğru sıraya koy
-    const sira = b.araNoktalar.map(q => S.yakinYer(r.yol, r.bir, q).s);
-    let yer = sira.findIndex(s => s > c.s);
+    // Yeni nokta hangi iki uğrak yeri arasında? Sonra o parçadaki noktalar arasında doğru sıraya koy
+    const bolum = b.duraklar.filter(q => S.yakinYer(r.yol, r.bir, q).s < c.s).length;
+    let yer = b.araNoktalar.findIndex(a => a.bolum > bolum || (a.bolum === bolum && S.yakinYer(r.yol, r.bir, a.p).s > c.s));
     if (yer < 0) yer = b.araNoktalar.length;
-    b.araNoktalar.splice(yer, 0, [p.lng, p.lat]);
+    b.araNoktalar.splice(yer, 0, { p: [p.lng, p.lat], bolum });
     ipucu('Yol yeni noktadan geçecek şekilde hesaplanıyor. Beyaz noktaya dokunursan silinir.', 5000);
     yolHesapla(aktif);
   }
@@ -283,6 +307,8 @@
     satirlar.push('Son evden ilk eve: <b>' + km(m) + ' km</b> (sınır 90 km)' + (h.seferi ? '' : ' · <b>' + km(S.SINIR_KM * 1000 - m) + ' km eksik</b>'));
     satirlar.push('Evden eve: ' + km(r.toplam) + ' km');
     if (h.seferi && aktif === 'gidis' && !kalisAz) satirlar.push('Orada 15 gün ya da fazla kalacağın için, vardığında namazlarını tam kılarsın.');
+    if (aktif === 'gidis' && b.duraklar.length) satirlar.push('📍 ' + b.duraklar.length + ' uğrak yeri dahil, yolun tamamı sayıldı. Bir uğrak yerinde 15 gün ya da fazla kalırsan orada mukim olursun.');
+    if (aktif === 'donus' && bacaklar.gidis.duraklar.length) satirlar.push('Dönüş, uğrak yerlerine girmeden doğrudan evine giden yol olarak hesaplandı.');
     if (h.seferi) satirlar.push('Öğle, ikindi ve yatsının farzını 2 rekât kılarsın. Yola çıkarken o yere gitmeye niyet etmiş olmalısın.');
     if (r.elle) satirlar.push('✋ Son ev / ilk ev elle ayarlandı.');
     else if (r.tahmin === 'tamam') satirlar.push('🔶 Son ev / ilk ev haritadaki binalara göre tahmin edildi. Doğru değilse turuncu işaretleri kaydır.');
@@ -292,32 +318,116 @@
   }
 
   // ---------- Noktalar ----------
-  function noktaAyarla(alan, p, ad) {
+  // i: yerler listesindeki sıra (0 = başlangıç, son = varış)
+  function noktaAyarla(i, p, ad) {
+    const y = yerler[i]; if (!y) return;
+    y.p = p;
+    if (ad != null) y.ad = ad;
+    else {
+      y.ad = '📌 Haritadan seçildi';
+      tersAdres(p).then(a => { if (a && y.p === p) { y.ad = a; if (y.girdi) y.girdi.value = a; } });
+    }
+    if (y.girdi) y.girdi.value = y.ad;
+    yerlerDegisti(p);
+  }
+
+  // Yer listesi değişti: gidiş/dönüşü yeniden kur, yolu yeniden hesapla
+  function yerlerDegisti(odak) {
     const g = bacaklar.gidis, d = bacaklar.donus;
-    g[alan] = p;
+    g.bas = yerler[0].p; g.son = yerler[yerler.length - 1].p;
+    g.duraklar = yerler.slice(1, -1).map(y => y.p).filter(Boolean);
+    // Dönüş: varıştan doğrudan eve
+    d.bas = g.son; d.son = g.bas; d.duraklar = [];
     g.araNoktalar = []; d.araNoktalar = [];
-    // Dönüş: varıştan başlangıca
-    d.bas = g.son; d.son = g.bas;
-    if (ad != null) yerAdi[alan] = ad;
-    const girdi = alan === 'bas' ? $('girNereden') : $('girNereye');
-    if (ad != null) girdi.value = ad;
-    else { girdi.value = '📌 Haritadan seçildi'; tersAdres(p).then(a => { if (a && g[alan] === p) girdi.value = a; }); }
-    bacaklar.gidis.rotalar = []; bacaklar.donus.rotalar = [];
+    g.rotalar = []; d.rotalar = [];
+    g.istek++; d.istek++;
+    yerleriYaz();
     ciz();
     if (g.bas && g.son) {
       yolHesapla('gidis').then(() => { if (aktif === 'gidis') tumunuGoster(); });
       if ($('kutuDonus').checked) yolHesapla('donus');
     } else {
-      harita.flyTo({ center: p, zoom: Math.max(harita.getZoom(), 13) });
+      $('alt').hidden = true;
+      if (odak) harita.flyTo({ center: odak, zoom: Math.max(harita.getZoom(), 13) });
     }
   }
+
+  // ---------- Yer satırları (🏠, uğrak yerleri, 🏁) ----------
+  const dugme = (yazi, baslik, sinif) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = yazi; b.title = baslik; b.setAttribute('aria-label', baslik);
+    if (sinif) b.className = sinif;
+    return b;
+  };
+  const sonucListesi = $('sonuclar');
+  function yerleriYaz() {
+    const kutu = $('yerler'), n = yerler.length;
+    sonucListesi.hidden = true;
+    kutu.after(sonucListesi); // satırların içindeyse silinmesin
+    kutu.replaceChildren();
+    yerler.forEach((y, i) => {
+      const ilk = i === 0, son = i === n - 1;
+      const satir = document.createElement('div');
+      satir.className = 'satir yer' + (ilk || son ? '' : ' durak-satir');
+      const etiket = document.createElement('span');
+      etiket.className = 'yer-etiket';
+      etiket.textContent = ilk ? '🏠' : son ? '🏁' : String(i);
+      const girdi = document.createElement('input');
+      girdi.type = 'search'; girdi.autocomplete = 'off'; girdi.setAttribute('enterkeyhint', 'search');
+      girdi.placeholder = ilk ? 'Nereden? (adres, şehir, köy)' : son ? 'Nereye? (adres, şehir, köy)' : 'Uğrak yeri ' + i + ' (adres, şehir)';
+      girdi.value = y.ad;
+      y.girdi = girdi;
+      girdi.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ara(y, satir); } });
+      girdi.addEventListener('search', () => ara(y, satir));
+      girdi.addEventListener('focus', () => { if (girdi.value.startsWith('📌')) girdi.select(); });
+      satir.append(etiket, girdi);
+      if (ilk) { const k = dugme('📍', 'Konumumu kullan'); k.onclick = konumBul; satir.append(k); }
+      const h = dugme('🗺️', 'Haritadan seç');
+      h.onclick = () => {
+        secimModu = y;
+        document.body.classList.add('secim');
+        ipucu(ilk ? '🏠 Haritada başlangıç noktasına dokun (evin).' : son ? '🏁 Haritada gideceğin yere dokun.' : '📍 Haritada uğrayacağın yere dokun.', 8000);
+      };
+      satir.append(h);
+      // Sıra değiştirme: yukarı / aşağı
+      const sira = document.createElement('div');
+      sira.className = 'sira';
+      const yuk = dugme('▲', 'Yukarı taşı'), asa = dugme('▼', 'Aşağı taşı');
+      yuk.disabled = ilk; asa.disabled = son;
+      yuk.onclick = () => tasi(i, -1); asa.onclick = () => tasi(i, 1);
+      sira.append(yuk, asa);
+      satir.append(sira);
+      if (!ilk && !son) {
+        const sil = dugme('✕', 'Uğrak yerini sil', 'sil');
+        sil.onclick = () => { yerler.splice(i, 1); yerlerDegisti(); };
+        satir.append(sil);
+      }
+      kutu.append(satir);
+    });
+    $('btnDurakEkle').hidden = n - 2 >= EN_COK_DURAK;
+    yerlesimiDuzelt();
+  }
+  function tasi(i, yon) {
+    const j = i + yon;
+    if (j < 0 || j >= yerler.length) return;
+    [yerler[i], yerler[j]] = [yerler[j], yerler[i]];
+    yerlerDegisti();
+  }
+  $('btnDurakEkle').onclick = () => {
+    if (yerler.length - 2 >= EN_COK_DURAK) return;
+    yerler.splice(yerler.length - 1, 0, { p: null, ad: '' });
+    yerleriYaz();
+    yerler[yerler.length - 2].girdi.focus();
+  };
+  // Üst panel uzayınca Uydu düğmesi altında kalsın
+  function yerlesimiDuzelt() { $('btnUydu').style.top = ($('ust').getBoundingClientRect().bottom + 8) + 'px'; }
+  window.addEventListener('resize', yerlesimiDuzelt);
 
   function tumunuGoster() {
     const b = B();
     const noktalar = [];
     b.rotalar.forEach(r => r.yol.forEach(p => noktalar.push(p)));
-    if (b.bas) noktalar.push(b.bas);
-    if (b.son) noktalar.push(b.son);
+    [b.bas, b.son, ...b.duraklar].forEach(p => { if (p) noktalar.push(p); });
     if (noktalar.length < 2) return;
     let a = Infinity, c = Infinity, e = -Infinity, f = -Infinity;
     noktalar.forEach(([x, y]) => { a = Math.min(a, x); c = Math.min(c, y); e = Math.max(e, x); f = Math.max(f, y); });
@@ -355,11 +465,11 @@
       return [...new Set(parca)].join(', ') || j.display_name;
     } catch (x) { return null; }
   }
-  async function ara(alan) {
-    const girdi = alan === 'bas' ? $('girNereden') : $('girNereye');
-    const liste = alan === 'bas' ? $('sonNereden') : $('sonNereye');
+  async function ara(y, satir) {
+    const girdi = y.girdi, liste = sonucListesi;
     const q = girdi.value.trim();
     if (q.length < 2) return;
+    satir.after(liste); // sonuçlar o satırın hemen altında açılsın
     liste.hidden = false;
     liste.innerHTML = '<li class="bilgi">🔎 Aranıyor…</li>';
     try {
@@ -376,7 +486,7 @@
         b.onclick = () => {
           liste.hidden = true;
           const kisa = s.display_name.split(',').slice(0, 3).join(',');
-          noktaAyarla(alan, [+s.lon, +s.lat], kisa);
+          noktaAyarla(yerler.indexOf(y), [+s.lon, +s.lat], kisa);
           girdi.blur();
         };
         li.append(b); liste.append(li);
@@ -385,40 +495,29 @@
       liste.innerHTML = '<li class="bilgi">Adres servisine ulaşılamadı. İnterneti kontrol et ya da haritadan seç.</li>';
     }
   }
-  [['girNereden', 'bas'], ['girNereye', 'son']].forEach(([id, alan]) => {
-    $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ara(alan); } });
-    $(id).addEventListener('search', () => ara(alan));
-    $(id).addEventListener('focus', () => { if ($(id).value.startsWith('📌')) $(id).select(); });
-  });
-  document.addEventListener('click', e => { if (!e.target.closest('#ust')) { $('sonNereden').hidden = true; $('sonNereye').hidden = true; } });
+  document.addEventListener('click', e => { if (!e.target.closest('#ust')) sonucListesi.hidden = true; });
 
   // ---------- Haritadan seçme ----------
+  // secimModu: seçilecek yer (yerler listesindeki nesne) ya da null
   let secimModu = null;
-  document.querySelectorAll('.secHarita').forEach(b => {
-    b.onclick = () => {
-      secimModu = b.dataset.hedef;
-      document.body.classList.add('secim');
-      ipucu(secimModu === 'bas' ? '🏠 Haritada başlangıç noktasına dokun (evin).' : '🏁 Haritada gideceğin yere dokun.', 8000);
-    };
-  });
   harita.on('click', e => {
     if (!secimModu) return;
-    const alan = secimModu; secimModu = null;
+    const i = yerler.indexOf(secimModu); secimModu = null;
     document.body.classList.remove('secim');
     $('ipucu').hidden = true;
-    noktaAyarla(alan, [e.lngLat.lng, e.lngLat.lat], null);
+    if (i >= 0) noktaAyarla(i, [e.lngLat.lng, e.lngLat.lat], null);
   });
 
   // ---------- Konumum ----------
-  $('btnKonum').onclick = () => {
+  function konumBul() {
     if (!navigator.geolocation) { ipucu('Bu tarayıcı konum veremiyor. Haritadan seç.'); return; }
     ipucu('📡 Konum aranıyor…', 8000);
     navigator.geolocation.getCurrentPosition(k => {
       $('ipucu').hidden = true;
-      noktaAyarla('bas', [k.coords.longitude, k.coords.latitude], null);
+      noktaAyarla(0, [k.coords.longitude, k.coords.latitude], null);
     }, h => ipucu(h.code === 1 ? 'Konum izni verilmedi. Adres yaz ya da haritadan seç.' : 'Konum bulunamadı. Adres yaz ya da haritadan seç.', 6000),
     { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
-  };
+  }
 
   // ---------- Diğer düğmeler ----------
   $('secKalis').onchange = sonucYaz;
@@ -446,6 +545,8 @@
   };
   document.querySelectorAll('.perde .kapat').forEach(b => { b.onclick = () => { b.closest('.perde').hidden = true; }; });
   document.querySelectorAll('.perde').forEach(p => p.addEventListener('click', e => { if (e.target === p && p.id !== 'acilis') p.hidden = true; }));
+
+  yerleriYaz();
 
   // ---------- İpucu ----------
   let ipucuZaman = null;
