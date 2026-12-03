@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<!--
+  Seferi miyim? - uygulama simgesini çizer. Adres sonuna ?boyut=512&pay=0.08 yazılır.
+  PNG'ye çevirmek için (Edge görünmez modda ekran görüntüsü alır):
+    msedge --headless --user-data-dir=<geçici klasör> --hide-scrollbars --window-size=512,512 --screenshot=ikonlar/ikon-512.png "file:///.../araclar/ikon-ciz.html?boyut=512&pay=0.08"
+-->
+<html>
+<head>
+<meta charset="UTF-8">
+<style>html, body { margin: 0; background: #081a30; overflow: hidden; } canvas { display: block; }</style>
+</head>
+<body>
+<script>
+  const ayar = new URLSearchParams(location.search);
+  const boyut = +(ayar.get('boyut') || 512);
+  const pay = +(ayar.get('pay') || 0.08);
+  const c = document.createElement('canvas');
+  c.width = c.height = boyut;
+  document.body.appendChild(c);
+  const g = c.getContext('2d');
+  g.scale(boyut / 512, boyut / 512);
+
+  const arka = g.createRadialGradient(256, 170, 20, 256, 256, 430);
+  arka.addColorStop(0, '#2b5f94'); arka.addColorStop(0.55, '#0d2540'); arka.addColorStop(1, '#06121f');
+  g.fillStyle = arka; g.fillRect(0, 0, 512, 512);
+
+  g.save();
+  const k = 1 - pay * 2;
+  g.translate(256, 256); g.scale(k, k); g.translate(-256, -256);
+
+  // Kıvrılan yol (perspektifli)
+  g.fillStyle = '#3b4656';
+  g.beginPath();
+  g.moveTo(70, 512); g.bezierCurveTo(180, 400, 330, 360, 280, 270); g.bezierCurveTo(250, 215, 300, 190, 330, 180);
+  g.lineTo(346, 184); g.bezierCurveTo(320, 200, 290, 225, 320, 275); g.bezierCurveTo(380, 380, 300, 440, 300, 512);
+  g.closePath(); g.fill();
+  // Altın orta çizgi
+  g.strokeStyle = '#ffc83d'; g.lineWidth = 9; g.setLineDash([30, 22]); g.lineCap = 'round';
+  g.beginPath(); g.moveTo(185, 512); g.bezierCurveTo(250, 420, 345, 370, 300, 272); g.bezierCurveTo(275, 215, 305, 195, 337, 182); g.stroke();
+  g.setLineDash([]);
+
+  // Uzakta şehir (ev siluetleri)
+  g.fillStyle = '#f2f5fa';
+  [[300, 150, 26, 30], [330, 140, 22, 40], [356, 152, 30, 28], [390, 146, 20, 34]].forEach(([x, y, w, h]) => {
+    g.fillRect(x, y, w, h);
+    g.beginPath(); g.moveTo(x - 3, y); g.lineTo(x + w / 2, y - 12); g.lineTo(x + w + 3, y); g.closePath(); g.fill();
+  });
+
+  // Tabela: 90 km
+  g.fillStyle = '#8a6a1a'; g.fillRect(118, 210, 14, 150);
+  g.fillStyle = '#ffdf8a'; g.strokeStyle = '#7a4d00'; g.lineWidth = 8;
+  g.beginPath(); g.roundRect(46, 120, 158, 104, 18); g.fill(); g.stroke();
+  g.fillStyle = '#2a1d00'; g.textAlign = 'center';
+  g.font = '900 60px system-ui, Segoe UI, sans-serif'; g.fillText('90', 125, 182);
+  g.font = '800 28px system-ui, Segoe UI, sans-serif'; g.fillText('km', 125, 212);
+
+  // Hilal
+  g.save();
+  g.beginPath(); g.arc(420, 82, 34, 0, 7); g.clip();
+  g.fillStyle = '#ffdf8a'; g.beginPath(); g.arc(420, 82, 34, 0, 7); g.arc(436, 72, 30, 0, 7); g.fill('evenodd');
+  g.restore();
+
+  g.restore();
+</script>
+</body>
+</html>

@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Seferi miyim?</title>
+  <meta name="description" content="Hanefî mezhebine göre yolculukta seferî olup olmadığını haritada gösterir: son evden ilk eve 90 km, 15 gün kuralı.">
+  <meta name="theme-color" content="#0d2540">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Seferi miyim?">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="ikonlar/ikon-192.png">
+  <link rel="apple-touch-icon" href="ikonlar/ikon-192.png">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="harita" aria-label="Harita"></div>
+
+  <!-- Üst panel: nereden, nereye, kalış -->
+  <section id="ust">
+    <div class="satir">
+      <label for="girNereden">🏠</label>
+      <input id="girNereden" type="search" placeholder="Nereden? (adres, şehir, köy)" autocomplete="off" enterkeyhint="search">
+      <button id="btnKonum" title="Konumum" aria-label="Konumumu kullan">📍</button>
+      <button class="secHarita" data-hedef="bas" title="Haritadan seç" aria-label="Başlangıcı haritadan seç">🗺️</button>
+    </div>
+    <ul class="sonuclar" id="sonNereden" hidden></ul>
+    <div class="satir">
+      <label for="girNereye">🏁</label>
+      <input id="girNereye" type="search" placeholder="Nereye? (adres, şehir, köy)" autocomplete="off" enterkeyhint="search">
+      <button class="secHarita" data-hedef="son" title="Haritadan seç" aria-label="Varışı haritadan seç">🗺️</button>
+    </div>
+    <ul class="sonuclar" id="sonNereye" hidden></ul>
+    <div class="satir ayar">
+      <select id="secKalis" aria-label="Orada kaç gün kalacaksın?">
+        <option value="az">🗓️ Orada 15 günden az kalacağım</option>
+        <option value="cok">🗓️ Orada 15 gün ya da fazla kalacağım</option>
+      </select>
+      <label class="kutu"><input id="kutuDonus" type="checkbox"> Dönüş</label>
+    </div>
+  </section>
+
+  <button id="btnUydu" aria-pressed="false" title="Uydu görünümü">🛰️ Uydu</button>
+
+  <!-- Alt panel: sonuç -->
+  <section id="alt" hidden>
+    <div id="sekmeler" hidden>
+      <button data-bacak="gidis" class="secili">➡ Gidiş</button>
+      <button data-bacak="donus">⬅ Dönüş</button>
+    </div>
+    <div id="yollar"></div>
+    <div id="hukum">
+      <div id="hukumBaslik">Yol hesaplanıyor…</div>
+      <div id="hukumDetay"></div>
+    </div>
+    <div class="alt-dugme">
+      <button id="btnSifirla" hidden>↺ Yolu sıfırla</button>
+      <button id="btnTumu">🔎 Tüm yol</button>
+      <button id="btnKurallar">📖 Kurallar</button>
+    </div>
+  </section>
+
+  <div id="ipucu" hidden></div>
+
+  <!-- Açılış -->
+  <div id="acilis" class="perde">
+    <div class="pencere">
+      <img src="ikonlar/ikon-192.png" alt="" class="logo">
+      <h1>Seferi miyim?</h1>
+      <p>Hanefî mezhebine göre yolculukta <b>seferî</b> olup olmadığını haritada gösterir.</p>
+      <ol>
+        <li><b>Nereden</b> ve <b>nereye</b> gideceğini yaz ya da haritadan seç.</li>
+        <li>Uygulama yolları çizer ve şehrinin <b>son evini</b>, varacağın yerin <b>ilk evini</b> tahmin eder.</li>
+        <li>Son evden ilk eve yol <b>90 km ya da fazlaysa</b> seferîsin.</li>
+        <li>Başka yol seçebilir, yolu parmağınla tutup çekebilir, son ev / ilk ev işaretlerini kaydırabilirsin.</li>
+      </ol>
+      <p class="kucuk">🔒 Yazdığın adres ve seçtiğin noktalar, adres bulmak ve yol çizmek için OpenStreetMap servislerine gönderilir. Başka hiçbir yere gitmez, saklanmaz.</p>
+      <button id="btnBasla" class="ana">Başla</button>
+    </div>
+  </div>
+
+  <!-- Kurallar -->
+  <div id="kurallarPerde" class="perde" hidden>
+    <div class="pencere">
+      <h2>📖 Hanefî mezhebine göre seferîlik</h2>
+      <h3>Ne zaman seferî olursun?</h3>
+      <ul>
+        <li><b>Mesafe:</b> Gideceğin yer en az <b>90 km</b> (Diyanet'in kabul ettiği, eskilerin "üç günlük yol" dediği mesafe) uzakta olmalı. Arabayla, uçakla gitmek fark etmez; ölçülen, gidilen <b>yolun</b> uzunluğudur, kuş uçuşu değil.</li>
+        <li><b>Niyet:</b> Yola çıkarken o yere gitmeye niyet etmiş olmalısın. Hedefsiz dolaşmak, kaç km olursa olsun seferî yapmaz.</li>
+        <li><b>Başlangıç:</b> Seferîlik, yaşadığın yerleşim yerinin <b>son evlerini geçince</b> başlar. Şehre bitişik mahalleler şehirden sayılır.</li>
+        <li><b>İki yol:</b> Bir yere biri kısa, biri uzun iki yol varsa ve uzun yoldan gitmeye niyet edip o yoldan gidersen, uzun yol 90 km'yi geçiyorsa seferî olursun. Kısa yoldan gidersen olmazsın.</li>
+        <li><b>15 gün:</b> Gittiğin yerde <b>15 günden az</b> kalmaya niyet edersen orada da seferîsin. <b>15 gün ya da fazla</b> kalmaya niyet edersen, vardığında mukim olursun.</li>
+        <li><b>Dönüş:</b> Kendi yerleşim yerinin evlerine girince seferîlik biter.</li>
+      </ul>
+      <h3>Seferîyken neler değişir?</h3>
+      <ul>
+        <li>Dört rekâtlı farzlar (öğle, ikindi, yatsı) <b>iki rekât</b> kılınır. Hanefî'de bu gereklidir; bile bile dört kılınmaz. Sabah ve akşam değişmez.</li>
+        <li>Mukim bir imamın arkasında dört kılınır.</li>
+        <li>Ramazan orucu sonraya bırakılabilir.</li>
+        <li>Mestler üzerine <b>3 gün</b> (72 saat) mesh edilir.</li>
+        <li>Cuma namazı ve kurban seferîye farz/vacip değildir.</li>
+        <li>Hanefî'de namazlar birleştirilmez (cem yapılmaz).</li>
+      </ul>
+      <p class="kucuk">⚠️ Son ev / ilk ev haritadaki binalara bakılarak <b>tahmin</b> edilir; harita her evi bilmeyebilir. Uydu görünümüne geçip turuncu işaretleri doğru yere kaydır. Kendi özel durumun için Diyanet'e (ALO 190) ya da bir hocaya danışabilirsin.</p>
+      <button class="kapat ana">Anladım</button>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" crossorigin=""></script>
+  <script src="sefer-hesap.js"></script>
+  <script src="mvt.js"></script>
+  <script src="yerlesim.js"></script>
+  <script src="app.js"></script>
+  <script>
+    // iPhone sayfanın kendisini büyütmesin (haritadaki iki parmak yakınlaştırma çalışır)
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+    if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+  </script>
+</body>
+</html>
