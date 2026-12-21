@@ -3,6 +3,8 @@
 // Yolun başından (ya da sonundan) yürür, yolun 200 m yakınında bina ya da
 // yerleşim alanı var mı diye OpenFreeMap harita karolarına bakar.
 // 1 km'den uzun evsiz bir parça gelince yerleşim bitmiş sayılır.
+// Sanayi bölgesi / taş ocağı içindeki binalar (fabrika, depo) ev sayılmaz:
+// yoksa şehirden çıkan yol boyunca fabrikalar komşu kasabaları birbirine bağlar.
 // Bu bir TAHMİNDİR: haritada olmayan evler olabilir, kullanıcı işaretleri kaydırabilir.
 // =============================================================
 
@@ -14,6 +16,7 @@
   const BOSLUK = 1000;        // 1 km'den uzun evsiz parça = yerleşim bitti
   const EN_UZUN = 35000;      // en fazla 35 km içeri bak
   const HUCRE = 40;           // bina haritası ızgara boyu (m)
+  const EV_DEGIL = ['industrial', 'quarry']; // bu alanlardaki binalar ev sayılmaz
 
   let karoAdresi = null;
   const karoOnbellek = new Map(); // "x/y" -> Promise<{ binalar: [[lng,lat]...], yerlesim: [[halka lnglat]...] }>
@@ -45,15 +48,32 @@
       if (!cevap.ok) throw new Error('karo ' + cevap.status);
       const veri = M.karoOku(new Uint8Array(await cevap.arrayBuffer()), ['building', 'landuse']);
       const binalar = [], yerlesim = [];
-      if (veri.building) {
-        const e = veri.building.extent;
-        veri.building.ozellikler.forEach(f => f.halkalar.forEach(h => h.forEach(([x, y]) => binalar.push(pikseldenKonum(tx, ty, x, y, e)))));
-      }
+      const sanayi = []; // karo içi koordinatlarda sanayi alanları: { h: halka, k: [minx, miny, maxx, maxy] }
       if (veri.landuse) {
         const e = veri.landuse.extent;
         veri.landuse.ozellikler.forEach(f => {
-          if (!['residential', 'suburb', 'neighbourhood', 'quarter'].includes(f.etiket.class)) return;
+          const sinif = f.etiket.class;
+          if (EV_DEGIL.includes(sinif)) {
+            f.halkalar.forEach(h => {
+              if (h.length < 3) return;
+              const xs = h.map(p => p[0]), ys = h.map(p => p[1]);
+              sanayi.push({ h, k: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+            });
+            return;
+          }
+          if (!['residential', 'suburb', 'neighbourhood', 'quarter'].includes(sinif)) return;
           f.halkalar.forEach(h => yerlesim.push(h.map(([x, y]) => pikseldenKonum(tx, ty, x, y, e))));
+        });
+      }
+      const sanayide = ([x, y]) => sanayi.some(a => x >= a.k[0] && x <= a.k[2] && y >= a.k[1] && y <= a.k[3] && icinde([x, y], a.h));
+      if (veri.building) {
+        const e = veri.building.extent;
+        veri.building.ozellikler.forEach(f => {
+          const dis = f.halkalar[0];
+          if (!dis || !dis.length) return;
+          let sx = 0, sy = 0; dis.forEach(([x, y]) => { sx += x; sy += y; });
+          if (sanayi.length && sanayide([sx / dis.length, sy / dis.length])) return; // fabrika / depo
+          f.halkalar.forEach(h => h.forEach(([x, y]) => binalar.push(pikseldenKonum(tx, ty, x, y, e))));
         });
       }
       return { binalar, yerlesim };
