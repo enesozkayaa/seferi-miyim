@@ -102,8 +102,12 @@ body.secim #harita canvas { cursor: crosshair; }
   color: var(--yazi); background: #ffffff10; border: 1px solid #ffffff26;
 }
 #sekmeler button.secili { background: var(--altin); color: #2a1d00; border-color: var(--altin); }
-#yollar { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-#yollar::-webkit-scrollbar { display: none; }
+#yollar { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; cursor: grab;
+  scrollbar-width: thin; scrollbar-color: #e8c15a #ffffff18; }
+#yollar.surukle { cursor: grabbing; user-select: none; }
+#yollar::-webkit-scrollbar { height: 8px; }
+#yollar::-webkit-scrollbar-track { background: #ffffff18; border-radius: 99px; }
+#yollar::-webkit-scrollbar-thumb { background: #e8c15a; border-radius: 99px; }
 .yol {
   flex: 1 0 auto; min-width: 100px; display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
   padding: 7px 10px; border-radius: 12px; text-align: left;

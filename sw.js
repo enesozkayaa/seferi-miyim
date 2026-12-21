@@ -4,7 +4,7 @@
 // Harita karoları ve yol bilgileri burada saklanmaz.
 // =============================================================
 
-const ONBELLEK = 'seferi-miyim-v6';
+const ONBELLEK = 'seferi-miyim-v7';
 const DOSYALAR = [
   './', 'index.html', 'style.css', 'app.js', 'sefer-hesap.js', 'mvt.js', 'yerlesim.js',
   'manifest.webmanifest', 'ikonlar/ikon-192.png', 'ikonlar/ikon-512.png',

@@ -633,6 +633,24 @@
     cip.className = $('hukum').classList.contains('evet') ? 'evet' : $('hukum').classList.contains('hayir') ? 'hayir' : '';
     yerlesimiDuzelt();
   }
+  // Yol listesi: fareyle tutup sağa sola çekilebilir, fare tekerleği de sağa sola kaydırır
+  (function () {
+    const k = $('yollar');
+    let basX = null, basKaydir = 0, cekti = false;
+    k.addEventListener('pointerdown', e => { if (e.pointerType !== 'mouse') return; basX = e.clientX; basKaydir = k.scrollLeft; cekti = false; });
+    window.addEventListener('pointermove', e => {
+      if (basX === null) return;
+      const d = e.clientX - basX;
+      if (Math.abs(d) > 5) { cekti = true; k.classList.add('surukle'); }
+      if (cekti) k.scrollLeft = basKaydir - d;
+    });
+    window.addEventListener('pointerup', () => { basX = null; k.classList.remove('surukle'); });
+    k.addEventListener('click', e => { if (cekti) { e.stopPropagation(); e.preventDefault(); cekti = false; } }, true); // çekince yol seçilmesin
+    k.addEventListener('wheel', e => {
+      if (k.scrollWidth <= k.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+      e.preventDefault(); k.scrollLeft += e.deltaY;
+    }, { passive: false });
+  })();
   $('btnGizle').onclick = () => yazilariGizle(!document.body.classList.contains('yazisiz'));
   $('ozetCip').onclick = () => yazilariGizle(false);
   $('btnUydu').onclick = () => {
