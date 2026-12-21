@@ -17,7 +17,7 @@
     center: [32.5, 39.5], zoom: 5, maxPitch: 0, pitchWithRotate: false, touchPitch: false,
     attributionControl: false,
   });
-  harita.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Yol: OSRM · Adres: Nominatim' }), 'bottom-left');
+  harita.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Yol: Valhalla · OSRM · Adres: Nominatim' }), 'bottom-left');
   harita.touchZoomRotate.disableRotation();
   harita.dragRotate.disable();
 
@@ -39,7 +39,7 @@
     harita.addSource('secili', { type: 'geojson', data: bos });
     harita.addSource('seferParca', { type: 'geojson', data: bos });
     const yuvarlak = { 'line-cap': 'round', 'line-join': 'round' };
-    harita.addLayer({ id: 'rota-diger', type: 'line', source: 'rotalar', layout: yuvarlak, paint: { 'line-color': '#7d8aa0', 'line-width': 7, 'line-opacity': 0.85 } });
+    harita.addLayer({ id: 'rota-diger', type: 'line', source: 'rotalar', layout: yuvarlak, paint: { 'line-color': '#9aa7bd', 'line-width': 7, 'line-opacity': 0.5 } });
     harita.addLayer({ id: 'rota-golge', type: 'line', source: 'secili', layout: yuvarlak, paint: { 'line-color': '#0b1a2e', 'line-width': 11, 'line-opacity': 0.5 } });
     harita.addLayer({ id: 'rota-secili', type: 'line', source: 'secili', layout: yuvarlak, paint: { 'line-color': '#2f80ff', 'line-width': 7 } });
     harita.addLayer({ id: 'sefer-parca', type: 'line', source: 'seferParca', layout: yuvarlak, paint: { 'line-color': '#ffc83d', 'line-width': 7 } });
@@ -152,6 +152,51 @@
     throw new Error(son || 'yol bulunamadı');
   }
 
+  // ---------- Yol seçenekleri (Valhalla): paralı ve parasız yollar ayrı ayrı ----------
+  const VALHALLA = 'https://valhalla1.openstreetmap.de/route';
+  function polylineAc(yazi) { // Valhalla 'polyline6' çizgisini [boylam, enlem] listesine açar
+    const yol = []; let i = 0, en = 0, boy = 0;
+    const sayi = () => { let s = 0, k = 0, b; do { b = yazi.charCodeAt(i++) - 63; s |= (b & 31) << k; k += 5; } while (b >= 32); return s & 1 ? ~(s >> 1) : s >> 1; };
+    while (i < yazi.length) { en += sayi(); boy += sayi(); yol.push([boy / 1e6, en / 1e6]); }
+    return yol;
+  }
+  async function valhalla(noktalar, parasiz) {
+    const ikili = noktalar.length === 2;
+    const istek = {
+      locations: noktalar.map(p => ({ lat: p[1], lon: p[0] })),
+      costing: 'auto', costing_options: { auto: { use_tolls: parasiz ? 0 : 0.5 } },
+      directions_type: 'none', units: 'kilometers',
+    };
+    if (ikili) istek.alternates = parasiz ? 1 : 2;
+    const ks = new AbortController(); const sure = setTimeout(() => ks.abort(), 15000);
+    try {
+      const c = await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(istek)), { signal: ks.signal });
+      const j = await c.json();
+      if (!j.trip) throw new Error(j.error || 'yol yok');
+      return [j.trip, ...(j.alternates || []).map(a => a.trip)].map(t => ({
+        yol: t.legs.flatMap((l, k) => { const y = polylineAc(l.shape); return k ? y.slice(1) : y; }),
+        paralı: !!t.summary.has_toll, feribot: !!t.summary.has_ferry, sure: t.summary.time,
+      }));
+    } finally { clearTimeout(sure); }
+  }
+  // Önce Valhalla (paralı/parasız bilgisiyle), olmazsa OSRM
+  async function yolSecenekleri(liste, cekili) {
+    if (!cekili) {
+      const [normal, parasiz] = await Promise.allSettled([valhalla(liste, false), valhalla(liste, true)]);
+      const hepsi = [...(normal.value || []), ...(parasiz.value || [])];
+      const secilen = [];
+      for (const r of hepsi) {
+        r.bir = S.birikimli(r.yol); r.toplam = r.bir[r.bir.length - 1];
+        // Aynı yol iki kez gelmesin: uzunluk %1,5 içinde ve paralılığı aynıysa aynı sayılır
+        if (secilen.some(x => x.paralı === r.paralı && Math.abs(x.toplam - r.toplam) < x.toplam * 0.015)) continue;
+        secilen.push(r);
+      }
+      if (secilen.length) return secilen.slice(0, 4);
+    }
+    const os = await osrm(liste, liste.length === 2);
+    return os.slice(0, 3).map(r => { const yol = r.geometry.coordinates; const bir = S.birikimli(yol); return { yol, bir, toplam: bir[bir.length - 1], paralı: null, sure: r.duration }; });
+  }
+
   // Yolun geçeceği noktalar sırayla: başlangıç, (çekme noktaları, uğrak yeri)..., varış
   function yolNoktalari(b) {
     const liste = [b.bas];
@@ -177,7 +222,7 @@
     let rotalar;
     try {
       const liste = yolNoktalari(b);
-      rotalar = await osrm(liste, liste.length === 2);
+      rotalar = await yolSecenekleri(liste, b.araNoktalar.length > 0);
     } catch (x) {
       if (no !== b.istek) return;
       b.rotalar = [];
@@ -188,11 +233,7 @@
       return;
     }
     if (no !== b.istek) return;
-    b.rotalar = rotalar.slice(0, 3).map(r => {
-      const yol = r.geometry.coordinates;
-      const bir = S.birikimli(yol);
-      return { yol, bir, toplam: bir[bir.length - 1], sonEv: null, ilkEv: null, tahmin: 'bekliyor', elle: false };
-    });
+    b.rotalar = rotalar.map(r => ({ ...r, sonEv: null, ilkEv: null, tahmin: 'bekliyor', elle: false }));
     b.secili = 0;
     if (ad === aktif) { ciz(); yollariYaz(); sonucYaz(); }
     // Son ev / ilk ev tahmini, her yol için sırayla
@@ -264,6 +305,8 @@
   // ---------- Yazılar ----------
   function rotaKm(r) { return r.sonEv == null ? null : (r.ilkEv - r.sonEv); }
 
+  function sureYaz(sn) { const d = Math.round(sn / 60); return d < 60 ? d + ' dk' : Math.floor(d / 60) + ' sa ' + (d % 60) + ' dk'; }
+
   function yollariYaz() {
     const b = B(), kutu = $('yollar');
     kutu.replaceChildren();
@@ -275,7 +318,9 @@
       if (m == null) durum = '<span class="bekle">…</span>';
       else durum = m >= S.SINIR_KM * 1000 ? '<span class="evet">✔ Seferî</span>' : '<span class="hayir">✖ Değil</span>';
       d.innerHTML = '<b>' + (b.araNoktalar.length ? 'Senin yolun' : 'Yol ' + (i + 1)) + '</b>' +
-        '<small>' + (m == null ? km(r.toplam) + ' km (evden eve)' : km(m) + ' km') + '</small>' + durum;
+        '<small>' + (m == null ? km(r.toplam) + ' km (evden eve)' : km(m) + ' km') + (r.sure ? ' · ' + sureYaz(r.sure) : '') + '</small>' +
+        (r.paralı == null ? '' : r.paralı ? '<span class="ucret parali">💰 Paralı yol var</span>' : '<span class="ucret">🆓 Parasız</span>') +
+        (r.feribot ? '<span class="ucret">⛴️ Feribot</span>' : '') + durum;
       d.onclick = () => { b.secili = i; ciz(); yollariYaz(); sonucYaz(); };
       kutu.append(d);
     });
