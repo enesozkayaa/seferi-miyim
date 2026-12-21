@@ -34,6 +34,12 @@
       attribution: 'Uydu: Esri, Maxar, Earthstar Geographics',
     });
     harita.addLayer({ id: 'uydu', type: 'raster', source: 'uydu', layout: { visibility: 'none' } }, ilkYazi);
+    // İl / ilçe sınırları: sadece bilgi için ince kesik çizgi (hesaba katılmaz; fıkhen ölçü son evlerdir)
+    const sinir = lv => ['all', ['==', ['get', 'admin_level'], lv], ['!=', ['get', 'maritime'], 1]];
+    harita.addLayer({ id: 'ilce-sinir', type: 'line', source: 'openmaptiles', 'source-layer': 'boundary', minzoom: 8, filter: sinir(6),
+      layout: { 'line-join': 'round' }, paint: { 'line-color': '#a43cff', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.4, 14, 3], 'line-dasharray': [3, 2], 'line-opacity': 1 } }, ilkYazi);
+    harita.addLayer({ id: 'il-sinir', type: 'line', source: 'openmaptiles', 'source-layer': 'boundary', minzoom: 5, filter: sinir(4),
+      layout: { 'line-join': 'round' }, paint: { 'line-color': '#8a2be2', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 1, 14, 3], 'line-dasharray': [4, 2], 'line-opacity': 0.9 } }, ilkYazi);
 
     harita.addSource('rotalar', { type: 'geojson', data: bos });
     harita.addSource('secili', { type: 'geojson', data: bos });
@@ -160,14 +166,26 @@
     while (i < yazi.length) { en += sayi(); boy += sayi(); yol.push([boy / 1e6, en / 1e6]); }
     return yol;
   }
-  async function valhalla(noktalar, parasiz) {
+  // Büyük paralı köprüler (açıklığın ortası, [boylam, enlem]); "köprüsüz" yol bunları atlar
+  const KOPRULER = [
+    { ad: 'Osmangazi Köprüsü', p: [29.5152, 40.7465] },
+    { ad: '15 Temmuz Şehitler Köprüsü', p: [29.0345, 41.0454] },
+    { ad: 'Fatih Sultan Mehmet Köprüsü', p: [29.0610, 41.0910] },
+    { ad: 'Yavuz Sultan Selim Köprüsü', p: [29.1123, 41.2027] },
+    { ad: '1915 Çanakkale Köprüsü', p: [26.6410, 40.3420] },
+  ];
+  const koprudeMi = (k, q) => Math.abs(q[0] - k.p[0]) < 0.006 && Math.abs(q[1] - k.p[1]) < 0.004;
+  const kutu = k => { const [x, y] = k.p; return [[x - 0.006, y - 0.004], [x + 0.006, y - 0.004], [x + 0.006, y + 0.004], [x - 0.006, y + 0.004], [x - 0.006, y - 0.004]]; };
+
+  async function valhalla(noktalar, parasiz, atla) {
     const ikili = noktalar.length === 2;
     const istek = {
       locations: noktalar.map(p => ({ lat: p[1], lon: p[0] })),
       costing: 'auto', costing_options: { auto: { use_tolls: parasiz ? 0 : 0.5 } },
       directions_type: 'none', units: 'kilometers',
     };
-    if (ikili) istek.alternates = parasiz ? 1 : 2;
+    if (atla) { istek.exclude_polygons = atla.map(kutu); istek.costing_options.auto.use_ferry = 0; } // köprüsüz (feribotsuz)
+    if (ikili) istek.alternates = parasiz || atla ? 1 : 2;
     const ks = new AbortController(); const sure = setTimeout(() => ks.abort(), 15000);
     try {
       const c = await fetch(VALHALLA + '?json=' + encodeURIComponent(JSON.stringify(istek)), { signal: ks.signal });
@@ -175,7 +193,7 @@
       if (!j.trip) throw new Error(j.error || 'yol yok');
       return [j.trip, ...(j.alternates || []).map(a => a.trip)].map(t => ({
         yol: t.legs.flatMap((l, k) => { const y = polylineAc(l.shape); return k ? y.slice(1) : y; }),
-        paralı: !!t.summary.has_toll, feribot: !!t.summary.has_ferry, sure: t.summary.time,
+        paralı: !!t.summary.has_toll, feribot: !!t.summary.has_ferry, sure: t.summary.time, koprusuz: !!atla,
       }));
     } finally { clearTimeout(sure); }
   }
@@ -184,6 +202,16 @@
     if (!cekili) {
       const [normal, parasiz] = await Promise.allSettled([valhalla(liste, false), valhalla(liste, true)]);
       const hepsi = [...(normal.value || []), ...(parasiz.value || [])];
+      hepsi.forEach(r => { r.kopru = KOPRULER.filter(k => r.yol.some(q => koprudeMi(k, q))).map(k => k.ad); });
+      // Yol büyük bir köprüden geçiyorsa: otobanı da kullanan ama köprüden geçmeyen bir yol daha iste
+      const gecilen = KOPRULER.filter(k => hepsi.some(r => r.kopru.includes(k.ad)));
+      if (gecilen.length) {
+        try {
+          const ks = await valhalla(liste, false, gecilen);
+          ks.forEach(r => { r.kopru = KOPRULER.filter(k => r.yol.some(q => koprudeMi(k, q))).map(k => k.ad); });
+          hepsi.push(...ks.filter(r => !r.kopru.length));
+        } catch (x) { /* köprüsüz yol bulunamadı, önemli değil */ }
+      }
       const secilen = [];
       for (const r of hepsi) {
         r.bir = S.birikimli(r.yol); r.toplam = r.bir[r.bir.length - 1];
@@ -191,7 +219,11 @@
         if (secilen.some(x => x.paralı === r.paralı && Math.abs(x.toplam - r.toplam) < x.toplam * 0.015)) continue;
         secilen.push(r);
       }
-      if (secilen.length) return secilen.slice(0, 4);
+      // En çok 5 yol; köprüsüz yol varsa listeden düşmesin
+      const ks = secilen.find(r => r.koprusuz);
+      let son = secilen.slice(0, 5);
+      if (ks && !son.includes(ks)) son = [...son.slice(0, 4), ks];
+      if (son.length) return son;
     }
     const os = await osrm(liste, liste.length === 2);
     return os.slice(0, 3).map(r => { const yol = r.geometry.coordinates; const bir = S.birikimli(yol); return { yol, bir, toplam: bir[bir.length - 1], paralı: null, sure: r.duration }; });
@@ -320,7 +352,8 @@
       d.innerHTML = '<b>' + (b.araNoktalar.length ? 'Senin yolun' : 'Yol ' + (i + 1)) + '</b>' +
         '<small>' + (m == null ? km(r.toplam) + ' km (evden eve)' : km(m) + ' km') + (r.sure ? ' · ' + sureYaz(r.sure) : '') + '</small>' +
         (r.paralı == null ? '' : r.paralı ? '<span class="ucret parali">💰 Paralı yol var</span>' : '<span class="ucret">🆓 Parasız</span>') +
-        (r.feribot ? '<span class="ucret">⛴️ Feribot</span>' : '') + durum;
+        (r.feribot ? '<span class="ucret">⛴️ Feribot</span>' : '') +
+        (r.kopru && r.kopru.length ? '<span class="ucret">🌉 ' + r.kopru.join(', ').replace(/ Köprüsü/g, '') + '</span>' : r.koprusuz ? '<span class="ucret">🚫🌉 Köprüsüz</span>' : '') + durum;
       d.onclick = () => { b.secili = i; ciz(); yollariYaz(); sonucYaz(); };
       kutu.append(d);
     });

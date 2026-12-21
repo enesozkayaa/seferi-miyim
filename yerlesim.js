@@ -5,6 +5,7 @@
 // 1 km'den uzun evsiz bir parça gelince yerleşim bitmiş sayılır.
 // Sanayi bölgesi / taş ocağı içindeki binalar (fabrika, depo) ev sayılmaz:
 // yoksa şehirden çıkan yol boyunca fabrikalar komşu kasabaları birbirine bağlar.
+// OSM'de fabrika / depo diye etiketli binalar da (Overpass'tan sorulur) ev sayılmaz.
 // Bu bir TAHMİNDİR: haritada olmayan evler olabilir, kullanıcı işaretleri kaydırabilir.
 // =============================================================
 
@@ -73,7 +74,9 @@
           if (!dis || !dis.length) return;
           let sx = 0, sy = 0; dis.forEach(([x, y]) => { sx += x; sy += y; });
           if (sanayi.length && sanayide([sx / dis.length, sy / dis.length])) return; // fabrika / depo
-          f.halkalar.forEach(h => h.forEach(([x, y]) => binalar.push(pikseldenKonum(tx, ty, x, y, e))));
+          const n = [];
+          f.halkalar.forEach(h => h.forEach(([x, y]) => n.push(pikseldenKonum(tx, ty, x, y, e))));
+          binalar.push({ c: pikseldenKonum(tx, ty, sx / dis.length, sy / dis.length, e), n }); // c: binanın ortası
         });
       }
       return { binalar, yerlesim };
@@ -90,6 +93,39 @@
       if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) ic = !ic;
     }
     return ic;
+  }
+
+  // ---------- Fabrika / depo binaları (OpenStreetMap etiketleri, Overpass) ----------
+  // Harita karolarında binanın türü yok; OSM'de "building=industrial", "man_made=works" gibi etiketli
+  // binaları yol boyunca ayrıca sorarız. Servis cevap vermezse bu adım atlanır (eski tahmin kalır).
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+  let overpassSira = Promise.resolve(), overpassYok = false; // hiçbir sunucu cevap vermezse bir daha bekletmeyelim
+  function fabrikaGetir(noktalar) {
+    const is = overpassSira.then(async () => {
+      if (overpassYok) return [];
+      const yer = noktalar.map(p => p[1].toFixed(5) + ',' + p[0].toFixed(5)).join(',');
+      const sorgu = '[out:json][timeout:25];(way["building"~"^(industrial|warehouse|factory|manufacture|hangar|storage_tank|silo|service)$"](around:' + (YAKIN + 60) + ',' + yer + ');' +
+        'way["building"]["man_made"="works"](around:' + (YAKIN + 60) + ',' + yer + '););out geom;';
+      for (const adres of OVERPASS) {
+        const ks = new AbortController(); const sure = setTimeout(() => ks.abort(), 9000);
+        try {
+          const c = await fetch(adres, { method: 'POST', body: 'data=' + encodeURIComponent(sorgu), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ks.signal });
+          if (!c.ok) continue;
+          const yazi = await c.text();
+          if (yazi[0] !== '{') continue; // sunucu hata sayfası döndü
+          const j = JSON.parse(yazi);
+          return j.elements.filter(e => e.geometry && e.geometry.length > 2).map(e => {
+            const h = e.geometry.map(g => [g.lon, g.lat]);
+            const xs = h.map(p => p[0]), ys = h.map(p => p[1]);
+            return { h, k: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
+          });
+        } catch (x) { /* sonraki sunucu */ } finally { clearTimeout(sure); }
+      }
+      overpassYok = true;
+      return [];
+    });
+    overpassSira = is.catch(() => []); // sorgular sırayla gitsin (servisi yormayalım)
+    return is.catch(() => []);
   }
 
   // Aynı anda en fazla 6 karo indir
@@ -120,7 +156,11 @@
       }
     });
     const liste = [...karolar.values()];
-    const veriler = await sirayla(liste.map(([x, y]) => () => karoGetir(x, y)), 6);
+    const [veriler, fabrikalar] = await Promise.all([
+      sirayla(liste.map(([x, y]) => () => karoGetir(x, y)), 6),
+      fabrikaGetir(ornek.filter((p, i) => i % 6 === 0)), // her 300 m'de bir nokta
+    ]);
+    const fabrika = c => fabrikalar.some(f => c[0] >= f.k[0] && c[0] <= f.k[2] && c[1] >= f.k[1] && c[1] <= f.k[3] && icinde(c, f.h));
 
     // Binaları ızgaraya koy
     const izgara = new Set();
@@ -129,7 +169,10 @@
     let eksik = 0;
     veriler.forEach(v => {
       if (!v) { eksik++; return; }
-      v.binalar.forEach(([lng, lat]) => izgara.add(hucre(lng, lat)));
+      v.binalar.forEach(b => {
+        if (fabrikalar.length && fabrika(b.c)) return; // fabrika / depo: ev değil
+        b.n.forEach(([lng, lat]) => izgara.add(hucre(lng, lat)));
+      });
       v.yerlesim.forEach(h => yerlesim.push(h));
     });
 
