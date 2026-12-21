@@ -5,7 +5,7 @@
 // 1 km'den uzun evsiz bir parça gelince yerleşim bitmiş sayılır.
 // Sanayi bölgesi / taş ocağı içindeki binalar (fabrika, depo) ev sayılmaz:
 // yoksa şehirden çıkan yol boyunca fabrikalar komşu kasabaları birbirine bağlar.
-// OSM'de fabrika / depo diye etiketli binalar da (Overpass'tan sorulur) ev sayılmaz.
+// OSM'de fabrika / depo diye etiketli binalar da (önceden ayıklanmış liste: fabrika/) ev sayılmaz.
 // Bu bir TAHMİNDİR: haritada olmayan evler olabilir, kullanıcı işaretleri kaydırabilir.
 // =============================================================
 
@@ -95,37 +95,38 @@
     return ic;
   }
 
-  // ---------- Fabrika / depo binaları (OpenStreetMap etiketleri, Overpass) ----------
-  // Harita karolarında binanın türü yok; OSM'de "building=industrial", "man_made=works" gibi etiketli
-  // binaları yol boyunca ayrıca sorarız. Servis cevap vermezse bu adım atlanır (eski tahmin kalır).
-  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
-  let overpassSira = Promise.resolve(), overpassYok = false; // hiçbir sunucu cevap vermezse bir daha bekletmeyelim
-  function fabrikaGetir(noktalar) {
-    const is = overpassSira.then(async () => {
-      if (overpassYok) return [];
-      const yer = noktalar.map(p => p[1].toFixed(5) + ',' + p[0].toFixed(5)).join(',');
-      const sorgu = '[out:json][timeout:25];(way["building"~"^(industrial|warehouse|factory|manufacture|hangar|storage_tank|silo|service)$"](around:' + (YAKIN + 60) + ',' + yer + ');' +
-        'way["building"]["man_made"="works"](around:' + (YAKIN + 60) + ',' + yer + '););out geom;';
-      for (const adres of OVERPASS) {
-        const ks = new AbortController(); const sure = setTimeout(() => ks.abort(), 9000);
-        try {
-          const c = await fetch(adres, { method: 'POST', body: 'data=' + encodeURIComponent(sorgu), headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, signal: ks.signal });
-          if (!c.ok) continue;
-          const yazi = await c.text();
-          if (yazi[0] !== '{') continue; // sunucu hata sayfası döndü
-          const j = JSON.parse(yazi);
-          return j.elements.filter(e => e.geometry && e.geometry.length > 2).map(e => {
-            const h = e.geometry.map(g => [g.lon, g.lat]);
-            const xs = h.map(p => p[0]), ys = h.map(p => p[1]);
-            return { h, k: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] };
-          });
-        } catch (x) { /* sonraki sunucu */ } finally { clearTimeout(sure); }
+  // ---------- Fabrika / depo binaları ----------
+  // Harita karolarında binanın türü yok. OpenStreetMap'te "building=industrial / warehouse",
+  // "man_made=works" gibi etiketli binaları önceden ayıkladık (araclar/fabrika-cikar.py):
+  // fabrika/<x>_<y>.json, ~20 km'lik kare başına bina kutuları. Sadece yolun geçtiği kareler indirilir.
+  const FZ = 11;
+  const fabrikaOnbellek = new Map();
+  function fabrikaKaresi(x, y) {
+    const anahtar = x + '_' + y;
+    if (!fabrikaOnbellek.has(anahtar)) {
+      const is = fetch('fabrika/' + anahtar + '.json')
+        .then(c => (c.ok ? c.json() : { o: [0, 0], b: [] }))
+        .then(v => {
+          const k = [];
+          for (let i = 0; i < v.b.length; i += 4) k.push([v.o[0] + v.b[i] / 1e5, v.o[1] + v.b[i + 1] / 1e5, v.o[0] + v.b[i + 2] / 1e5, v.o[1] + v.b[i + 3] / 1e5]);
+          return k;
+        });
+      is.catch(() => fabrikaOnbellek.delete(anahtar));
+      fabrikaOnbellek.set(anahtar, is);
+    }
+    return fabrikaOnbellek.get(anahtar).catch(() => []);
+  }
+  async function fabrikaGetir(noktalar, kx, ky) {
+    const n = 2 ** FZ, kareler = new Map();
+    noktalar.forEach(p => {
+      for (const [dx, dy] of [[0, 0], [300, 0], [-300, 0], [0, 300], [0, -300]]) {
+        const lng = p[0] + dx / kx, lat = p[1] + dy / ky, r = lat * Math.PI / 180;
+        const x = Math.floor((lng + 180) / 360 * n), y = Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n);
+        kareler.set(x + '_' + y, [x, y]);
       }
-      overpassYok = true;
-      return [];
     });
-    overpassSira = is.catch(() => []); // sorgular sırayla gitsin (servisi yormayalım)
-    return is.catch(() => []);
+    const listeler = await Promise.all([...kareler.values()].map(([x, y]) => fabrikaKaresi(x, y)));
+    return listeler.flat();
   }
 
   // Aynı anda en fazla 6 karo indir
@@ -158,9 +159,10 @@
     const liste = [...karolar.values()];
     const [veriler, fabrikalar] = await Promise.all([
       sirayla(liste.map(([x, y]) => () => karoGetir(x, y)), 6),
-      fabrikaGetir(ornek.filter((p, i) => i % 6 === 0)), // her 300 m'de bir nokta
+      fabrikaGetir(ornek.filter((p, i) => i % 4 === 0), kx, ky), // her 200 m'de bir nokta
     ]);
-    const fabrika = c => fabrikalar.some(f => c[0] >= f.k[0] && c[0] <= f.k[2] && c[1] >= f.k[1] && c[1] <= f.k[3] && icinde(c, f.h));
+    // Binanın ortası bir fabrika kutusunun içindeyse fabrika sayılır (2 m pay)
+    const fabrika = c => fabrikalar.some(f => c[0] >= f[0] - 2e-5 && c[0] <= f[2] + 2e-5 && c[1] >= f[1] - 2e-5 && c[1] <= f[3] + 2e-5);
 
     // Binaları ızgaraya koy
     const izgara = new Set();

@@ -4,7 +4,9 @@
 // Harita karoları ve yol bilgileri burada saklanmaz.
 // =============================================================
 
-const ONBELLEK = 'seferi-miyim-v7';
+const ONBELLEK = 'seferi-miyim-v8';
+// Fabrika listesi (fabrika/*.json): bir kez indirilir, telefonda kalır. Liste yenilenince numarayı artır.
+const FABRIKA = 'seferi-fabrika-1';
 const DOSYALAR = [
   './', 'index.html', 'style.css', 'app.js', 'sefer-hesap.js', 'mvt.js', 'yerlesim.js',
   'manifest.webmanifest', 'ikonlar/ikon-192.png', 'ikonlar/ikon-512.png',
@@ -22,7 +24,7 @@ self.addEventListener('install', olay => {
   self.skipWaiting();
 });
 self.addEventListener('activate', olay => {
-  olay.waitUntil(caches.keys().then(adlar => Promise.all(adlar.filter(a => a.startsWith('seferi-miyim-') && a !== ONBELLEK).map(a => caches.delete(a)))));
+  olay.waitUntil(caches.keys().then(adlar => Promise.all(adlar.filter(a => (a.startsWith('seferi-miyim-') && a !== ONBELLEK) || (a.startsWith('seferi-fabrika-') && a !== FABRIKA)).map(a => caches.delete(a)))));
   self.clients.claim();
 });
 self.addEventListener('fetch', olay => {
@@ -36,6 +38,13 @@ self.addEventListener('fetch', olay => {
   // Kendi dosyalarımız: önce internet (en yeni sürüm), olmazsa kayıtlı kopya
   const kapsam = new URL(self.registration.scope);
   if (url.origin !== kapsam.origin || !url.pathname.startsWith(kapsam.pathname)) return;
+  if (url.pathname.startsWith(kapsam.pathname + 'fabrika/')) {
+    olay.respondWith(caches.open(FABRIKA).then(o => o.match(olay.request).then(k => k || fetch(olay.request).then(c => {
+      if (c.ok || c.status === 404) o.put(olay.request, c.clone());
+      return c;
+    }))));
+    return;
+  }
   olay.respondWith(
     fetch(olay.request.url, { cache: 'no-cache' })
       .then(cevap => { if (cevap.ok) { const k = cevap.clone(); caches.open(ONBELLEK).then(o => o.put(olay.request, k)); } return cevap; })
