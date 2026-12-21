@@ -182,3 +182,22 @@ body.secim #harita canvas { cursor: crosshair; }
   color: #2a1d00; background: linear-gradient(#f3d47a, #d9a93a); border: 0; box-shadow: 0 4px 0 #8f6a1c;
 }
 .ana:active { transform: translateY(2px); box-shadow: 0 2px 0 #8f6a1c; }
+
+/* Yazıları gizle / göster */
+#btnGizle {
+  position: fixed; z-index: 9; right: 10px; top: calc(max(8px, env(safe-area-inset-top)) + 214px);
+  padding: 8px 12px; border-radius: 999px; font-size: 14px;
+  color: var(--yazi); background: #0d2540e6; border: 1px solid #e8c15a77; box-shadow: 0 3px 10px #0007;
+}
+#btnGizle[aria-pressed="true"] { background: var(--altin); color: #2a1d00; font-weight: 700; }
+body.yazisiz #ust, body.yazisiz #alt { display: none !important; }
+#ozetCip {
+  position: fixed; z-index: 10; left: 50%; transform: translateX(-50%);
+  bottom: max(12px, env(safe-area-inset-bottom)); max-width: calc(100% - 24px);
+  padding: 10px 16px; border-radius: 999px; font-size: 15px; font-weight: 700;
+  color: var(--yazi); background: #0d2540f2; border: 1px solid #e8c15a88; box-shadow: 0 4px 16px #0009;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#ozetCip[hidden] { display: none; }
+#ozetCip.evet { color: #6ff0a4; border-color: #2ecc71aa; }
+#ozetCip.hayir { color: #ff9a8f; border-color: #ff6b5baa; }

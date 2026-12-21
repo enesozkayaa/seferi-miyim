@@ -420,7 +420,12 @@
     yerler[yerler.length - 2].girdi.focus();
   };
   // Üst panel uzayınca Uydu düğmesi altında kalsın
-  function yerlesimiDuzelt() { $('btnUydu').style.top = ($('ust').getBoundingClientRect().bottom + 8) + 'px'; }
+  function yerlesimiDuzelt() {
+    const ust = document.body.classList.contains('yazisiz') ? 0 : $('ust').getBoundingClientRect().bottom;
+    const tepe = Math.max(ust, 0) + 8;
+    $('btnUydu').style.top = tepe + 'px';
+    $('btnGizle').style.top = (tepe + 46) + 'px';
+  }
   window.addEventListener('resize', yerlesimiDuzelt);
 
   function tumunuGoster() {
@@ -538,6 +543,20 @@
   $('btnKurallar').onclick = () => { $('kurallarPerde').hidden = false; };
   $('btnBasla').onclick = () => { $('acilis').hidden = true; try { localStorage.setItem('seferiAcilisGoruldu', '1'); } catch (x) { /* önemli değil */ } };
   try { if (localStorage.getItem('seferiAcilisGoruldu') === '1') $('acilis').hidden = true; } catch (x) { /* önemli değil */ }
+  // Yazıları gizle: üst ve alt kutular kalkar, harita tam görünür; altta kısa sonuç kalır, dokununca geri gelir
+  function yazilariGizle(gizle) {
+    document.body.classList.toggle('yazisiz', gizle);
+    $('btnGizle').setAttribute('aria-pressed', String(gizle));
+    $('btnGizle').textContent = gizle ? '📋 Yazıları göster' : '🙈 Yazıları gizle';
+    const cip = $('ozetCip');
+    const baslik = $('hukumBaslik').textContent.trim();
+    cip.hidden = !gizle;
+    cip.textContent = baslik && !$('alt').hidden ? baslik + '  ·  👆 göster' : '📋 Yazıları göster';
+    cip.className = $('hukum').classList.contains('evet') ? 'evet' : $('hukum').classList.contains('hayir') ? 'hayir' : '';
+    yerlesimiDuzelt();
+  }
+  $('btnGizle').onclick = () => yazilariGizle(!document.body.classList.contains('yazisiz'));
+  $('ozetCip').onclick = () => yazilariGizle(false);
   $('btnUydu').onclick = () => {
     const ac = $('btnUydu').getAttribute('aria-pressed') !== 'true';
     $('btnUydu').setAttribute('aria-pressed', String(ac));
